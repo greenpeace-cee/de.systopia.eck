@@ -169,8 +169,9 @@ class CRM_Eck_BAO_EckEntityType extends CRM_Eck_DAO_EckEntityType implements Hoo
   /**
    * Deletes a subtype, which involves:
    * - deleting all entities of this subtype
-   * - deleting all custom fields in custom groups attached to this subtype
-   * - deleting all custom groups attached to this subtype
+   * - deleting all custom groups attached to this subtype only, including their
+   *   custom fields
+   * - detaching custom groups shared with other subtypes from this subtype
    * - deleting the subtype option value from the "eck_sub_types" option group
    *
    * @param string $sub_type_value
@@ -187,36 +188,32 @@ class CRM_Eck_BAO_EckEntityType extends CRM_Eck_DAO_EckEntityType implements Hoo
 
     // Delete entities of subtype.
     EckEntity::delete($sub_type['grouping'], FALSE)
-      ->addWhere('id', 'IS NOT NULL')
+      ->addWhere('subtype', '=', $sub_type_value)
       ->execute();
 
     // TODO: Delete CustomFields in CustomGroup attached to subtype.
 
-    // Delete CustomGroups attached to subtype.
-    $custom_groups = array_filter(
-      CRM_Eck_BAO_EckEntityType::getCustomGroups($sub_type['grouping']),
-      function ($custom_group) use ($sub_type_value) {
-        return isset($custom_group['extends_entity_column_value'])
-          && is_array($custom_group['extends_entity_column_value'])
-          && in_array(
-            $sub_type_value,
-            $custom_group['extends_entity_column_value'],
-            TRUE
-          );
-      }
+    // Delete CustomGroups attached to this subtype only, detach shared ones.
+    $remaining_sub_types = array_diff(
+      array_column(self::getSubTypes($sub_type['grouping'], FALSE), 'value'),
+      [$sub_type_value]
     );
     foreach (CRM_Eck_BAO_EckEntityType::getCustomGroups($sub_type['grouping']) as $custom_group) {
-      if (
-        isset($custom_group['extends_entity_column_value'])
-        && is_array($custom_group['extends_entity_column_value'])
-        && in_array(
-          $sub_type_value,
-          $custom_group['extends_entity_column_value'],
-          TRUE
-        )
-      ) {
+      $group_sub_types = $custom_group['extends_entity_column_value'] ?? NULL;
+      if (!is_array($group_sub_types) || !in_array($sub_type_value, $group_sub_types, TRUE)) {
+        continue;
+      }
+      $other_sub_types = array_values(array_intersect($group_sub_types, $remaining_sub_types));
+      if ($other_sub_types === []) {
         CustomGroup::delete(FALSE)
           ->addWhere('id', '=', $custom_group['id'])
+          ->execute();
+      }
+      else {
+        CustomGroup::update(FALSE)
+          ->addWhere('id', '=', $custom_group['id'])
+          ->addValue('extends', $custom_group['extends'])
+          ->addValue('extends_entity_column_value', $other_sub_types)
           ->execute();
       }
     }

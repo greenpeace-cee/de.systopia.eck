@@ -586,6 +586,49 @@ class EckEntityTest extends TestCase implements HeadlessInterface, Transactional
   }
 
   /**
+   * @covers \CRM_Eck_BAO_EckEntityType::deleteSubType
+   */
+  public function testDeleteSubTypeKeepsOtherSubTypes(): void {
+    $entityName = $this->createEntity(['one' => 'One', 'two' => 'Two']);
+    civicrm_api4($entityName, 'save', [
+      'checkPermissions' => FALSE,
+      'records' => [
+        ['title' => 'Entity one', 'subtype:name' => 'one'],
+        ['title' => 'Entity two', 'subtype:name' => 'two'],
+      ],
+    ]);
+    /** @phpstan-var array<string, string> $subTypes */
+    $subTypes = OptionValue::get(FALSE)
+      ->addWhere('option_group_id:name', '=', 'eck_sub_types')
+      ->addWhere('grouping', '=', substr($entityName, 4))
+      ->execute()
+      ->column('value', 'name');
+    CustomGroup::save(FALSE)
+      ->addDefault('extends', $entityName)
+      ->addRecord([
+        'name' => $entityName . '_one',
+        'title' => 'One',
+        'extends_entity_column_value' => [$subTypes['one']],
+      ])
+      ->addRecord([
+        'name' => $entityName . '_shared',
+        'title' => 'Shared',
+        'extends_entity_column_value' => array_values($subTypes),
+      ])
+      ->execute();
+
+    \CRM_Eck_BAO_EckEntityType::deleteSubType($subTypes['one']);
+
+    $titles = civicrm_api4($entityName, 'get', ['checkPermissions' => FALSE])->column('title');
+    self::assertSame(['Entity two'], $titles);
+    $customGroups = CustomGroup::get(FALSE)
+      ->addWhere('extends', '=', $entityName)
+      ->execute()
+      ->column('extends_entity_column_value', 'name');
+    self::assertSame([$entityName . '_shared' => [$subTypes['two']]], $customGroups);
+  }
+
+  /**
    * @param array<string,string> $subTypes
    *
    * @return string
