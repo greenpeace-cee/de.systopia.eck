@@ -16,7 +16,6 @@
 declare(strict_types = 1);
 
 use Civi\Api4\EckEntityType;
-use Civi\Api4\OptionValue;
 use CRM_Eck_ExtensionUtil as E;
 
 class CRM_Eck_Page_Entity_View extends CRM_Core_Page {
@@ -101,16 +100,6 @@ class CRM_Eck_Page_Entity_View extends CRM_Core_Page {
       CRM_Core_Permission::VIEW
     );
 
-    /*
-     * $custom_group_tree contains the option IDs for option fields. Though
-     * CRM_Core_BAO_CustomGroup::buildCustomDataView() needs the values, not the
-     * IDs. Thus, we have to convert them otherwise no value is displayed for
-     * the field.
-     * @todo: Migrate to SearchKit.
-     */
-    // @phpstan-ignore argument.type
-    $this->convertOptionIdsToValues($custom_group_tree);
-
     CRM_Core_BAO_CustomGroup::buildCustomDataView(
       $this,
       $custom_group_tree,
@@ -136,45 +125,6 @@ class CRM_Eck_Page_Entity_View extends CRM_Core_Page {
     }
 
     parent::run();
-  }
-
-  /**
-   * @param array<string,array{fields:array{customValue:array{data:mixed},serialize?:bool}}> $custom_group_tree
-   *
-   * @throws \CRM_Core_Exception
-   * @throws \Civi\API\Exception\UnauthorizedException
-   */
-  private function convertOptionIdsToValues(array &$custom_group_tree): void {
-    foreach ($custom_group_tree as $key => &$group) {
-      if ('info' === $key) {
-        continue;
-      }
-
-      foreach ($group['fields'] as &$field) {
-        if (!isset($field['option_group_id'])) {
-          continue;
-        }
-
-        foreach ($field['customValue'] as &$custom_value) {
-          $serialize = (bool) $field['serialize'];
-          $option_ids = $serialize
-            ? CRM_Utils_Array::explodePadded($custom_value['data'])
-            : (array) $custom_value['data'];
-
-          if ([] !== $option_ids) {
-            $option_values = OptionValue::get(FALSE)
-              ->addSelect('value')
-              ->addWhere('id', 'IN', $option_ids)
-              ->execute()
-              ->column('value');
-
-            $custom_value['data'] = $serialize
-              ? CRM_Utils_Array::implodePadded($option_values)
-              : reset($option_values);
-          }
-        }
-      }
-    }
   }
 
 }
