@@ -131,12 +131,12 @@ class CRM_Eck_Page_Entity_TabHeader {
     }
 
     // Load requested tab.
-    /** @var string $current */
+    /** @var string|null $current */
     $current = CRM_Utils_Request::retrieve(
       'selectedChild',
       'Alphanumeric'
     );
-    if (isset($tabs[$current])) {
+    if (NULL !== $current && isset($tabs[$current])) {
       $tabs[$current]['current'] = TRUE;
     }
 
